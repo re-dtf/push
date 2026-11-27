@@ -75,33 +75,50 @@ describe('format & coalescer', () => {
 		assert.equal(parseDtfNotification({ type: 16, text: '   ', textParts: { title: ' ' } }), null);
 	});
 
-	it('склеивает пачку событий без tag и различает одинаковую цель от событий без entryId', () => {
+	it('выбирает канал по виду уведомления, а тег — по id, виду и сущности', () => {
+		const payload = (type: number, data?: Record<string, number>) =>
+			buildFcmPayload([parseDtfNotification({ type, text: 'x', data })!])!;
+
+		assert.deepEqual(
+			[2, 4, 8, 16, 32, 64, 999].map((type) => payload(type).channelId),
+			[
+				'dtf_reactions',
+				'dtf_reactions',
+				'dtf_notifications',
+				'dtf_replies',
+				'dtf_replies',
+				'dtf_subscriptions',
+				'dtf_notifications'
+			]
+		);
+
+		assert.equal(payload(16, { id: 3, entryId: 10, commentId: 1 }).tag, 'n:3:16:1');
+		// Тот же id у другого комментария первый не затирает
+		assert.equal(payload(16, { id: 3, entryId: 10, commentId: 2 }).tag, 'n:3:16:2');
+		assert.equal(payload(2, { entryId: 10 }).tag, 'n:0:2:10');
+		assert.equal(payload(64, { id: 7 }).tag, 'n:7:64:0');
+		assert.equal(payload(64).tag, undefined);
+	});
+
+	it('склеивает пачку событий и различает одинаковую цель от событий без entryId', () => {
 		const a = parseDtfNotification({ type: 16, text: 'Ответ 1', data: { entryId: 10, commentId: 1 } })!;
 		const b = parseDtfNotification({ type: 16, text: 'Ответ 2', data: { entryId: 10, commentId: 1 } })!;
 		const c = parseDtfNotification({ type: 4, text: 'Реакция', data: { entryId: 20, commentId: 2 } })!;
 		const d1 = parseDtfNotification({ type: 64, text: 'Подписчик 1' })!;
 		const d2 = parseDtfNotification({ type: 64, text: 'Подписчик 2' })!;
 
-		assert.deepEqual(buildFcmPayload([a]), {
-			title: 'DTF',
-			body: 'Ответ 1',
-			url: '/post/10?comment=1'
-		});
+		const reply = { title: 'DTF', channelId: 'dtf_replies', tag: 'n:0:16:1' };
 
-		assert.deepEqual(buildFcmPayload([a, b]), {
-			title: 'DTF',
-			body: 'Ответ 2 (+1)',
-			url: '/post/10?comment=1'
-		});
+		assert.deepEqual(buildFcmPayload([a]), { ...reply, body: 'Ответ 1', url: '/post/10?comment=1' });
 
-		assert.deepEqual(buildFcmPayload([a, c]), {
-			title: 'DTF',
-			body: 'Реакция (и ещё 1)',
-			url: '/notifications'
-		});
+		assert.deepEqual(buildFcmPayload([a, b]), { ...reply, body: 'Ответ 2 (+1)', url: '/post/10?comment=1' });
+
+		// Реакция следом за ответом не уводит пачку в канал реакций: заглавным остаётся ответ
+		assert.deepEqual(buildFcmPayload([a, c]), { ...reply, body: 'Ответ 1 (и ещё 1)', url: '/notifications' });
 
 		assert.deepEqual(buildFcmPayload([d1, d2]), {
 			title: 'DTF',
+			channelId: 'dtf_subscriptions',
 			body: 'Подписчик 2 (и ещё 1)',
 			url: '/notifications'
 		});
@@ -273,6 +290,8 @@ describe('FcmClient & config', () => {
 				return new Response(JSON.stringify({ error: { code: 401, status: 'UNAUTHENTICATED' } }), { status: 401 });
 			}
 			assert.equal(body.message.data.url, '/post/42');
+			// Без канала и тега этих полей в сообщении нет, видимость на экране блокировки задана всегда
+			assert.deepEqual((body.message.android as { notification?: unknown }).notification, { visibility: 'PRIVATE' });
 			return new Response(JSON.stringify({ name: 'projects/redtf-test-project/messages/1' }), { status: 200 });
 		};
 

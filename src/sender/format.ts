@@ -1,6 +1,8 @@
 export interface DtfNotificationEvent {
 	type: number;
 	text: string;
+	/** `data.id` события: id уведомления DTF. Уникальность у всех видов не проверена */
+	id?: number;
 	entryId?: number;
 	commentId?: number;
 }
@@ -9,7 +11,29 @@ export interface PushPayload {
 	title: string;
 	body: string;
 	url: string;
+	/** Без канала FCM берёт канал по умолчанию из манифеста приложения */
+	channelId?: string;
+	/** Новый пуш с тем же тегом заменяет показанный */
+	tag?: string;
 }
+
+/**
+ * Каналы Android по убыванию важности. Их создаёт приложение reDTF, id должны совпадать.
+ * `dtf_notifications` — «Другое» и канал по умолчанию в манифесте: он есть и у установок без остальных каналов.
+ */
+const CHANNELS = ['dtf_replies', 'dtf_subscriptions', 'dtf_notifications', 'dtf_reactions'] as const;
+type ChannelId = (typeof CHANNELS)[number];
+
+/** Числовые `type` DTF. Вживую видели 4 и 16, остальные известны по бандлу dtf.ru; прочие идут в «Другое» */
+const CHANNEL_BY_TYPE: Record<number, ChannelId> = {
+	2: 'dtf_reactions',
+	4: 'dtf_reactions',
+	16: 'dtf_replies',
+	32: 'dtf_replies',
+	64: 'dtf_subscriptions'
+};
+
+const channelFor = (type: number): ChannelId => CHANNEL_BY_TYPE[type] ?? 'dtf_notifications';
 
 function positiveInt(value: unknown): number | undefined {
 	const num = typeof value === 'number' ? value : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
@@ -50,12 +74,14 @@ export function parseDtfNotification(raw: Record<string, unknown>): DtfNotificat
 			? (raw.data as Record<string, unknown>)
 			: undefined;
 
+	const id = positiveInt(inner?.id);
 	const entryId = positiveInt(inner?.entryId);
 	const commentId = positiveInt(inner?.commentId);
 
 	return {
 		type,
 		text: truncate(text),
+		...(id !== undefined && { id }),
 		...(entryId !== undefined && { entryId }),
 		...(commentId !== undefined && { commentId })
 	};
@@ -69,26 +95,39 @@ export function buildNotificationUrl(event: DtfNotificationEvent): string {
 }
 
 /**
- * Сборка уведомления из пачки событий за окно схлопывания.
- * `tag` не ставим (как и сам DTF), чтобы Android не перетирал непрочитанные ответы в одном посте.
+ * Тег начинается с id уведомления DTF, а вид и сущность страхуют: пока не проверено, что id уникален,
+ * по одному id новый ответ мог бы затереть соседний. Без id и сущности тега нет.
+ */
+function notificationTag(event: DtfNotificationEvent): string | undefined {
+	const entity = event.commentId ?? event.entryId;
+	if (event.id === undefined && entity === undefined) return undefined;
+	return `n:${event.id ?? 0}:${event.type}:${entity ?? 0}`;
+}
+
+/**
+ * Сборка уведомления из пачки событий за окно схлопывания. Заглавное событие — последнее из самых важных:
+ * его текст, ссылка, канал и тег. Иначе реакция следом за ответом увела бы ответ в беззвучный канал.
  */
 export function buildFcmPayload(events: DtfNotificationEvent[]): PushPayload | null {
 	if (events.length === 0) return null;
 
-	const last = events[events.length - 1];
-	const lastUrl = buildNotificationUrl(last);
+	const rank = (event: DtfNotificationEvent) => CHANNELS.indexOf(channelFor(event.type));
+	const head = events.reduce((best, event) => (rank(event) <= rank(best) ? event : best));
+	const headUrl = buildNotificationUrl(head);
+	const tag = notificationTag(head);
+	const common = { title: 'DTF', channelId: channelFor(head.type), ...(tag !== undefined && { tag }) };
 
 	if (events.length === 1) {
-		return { title: 'DTF', body: last.text, url: lastUrl };
+		return { ...common, body: head.text, url: headUrl };
 	}
 
-	const sameTarget = last.entryId !== undefined && events.every((ev) => buildNotificationUrl(ev) === lastUrl);
+	const sameTarget = head.entryId !== undefined && events.every((ev) => buildNotificationUrl(ev) === headUrl);
 	const extra = events.length - 1;
 	if (sameTarget) {
-		return { title: 'DTF', body: `${last.text} (+${extra})`, url: lastUrl };
+		return { ...common, body: `${head.text} (+${extra})`, url: headUrl };
 	}
 
-	return { title: 'DTF', body: `${last.text} (и ещё ${extra})`, url: '/notifications' };
+	return { ...common, body: `${head.text} (и ещё ${extra})`, url: '/notifications' };
 }
 
 const MAX_BURST_EVENTS = 20;

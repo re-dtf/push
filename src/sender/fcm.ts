@@ -3,7 +3,6 @@ import type { PushPayload } from './format.ts';
 
 const OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
-const ANDROID_CHANNEL_ID = 'dtf_notifications';
 const ANDROID_TTL = '86400s';
 const DEFAULT_TOKEN_TTL_MS = 55 * 60 * 1000;
 const MIN_TOKEN_TTL_MS = 30_000;
@@ -213,7 +212,10 @@ export class FcmClient {
 							priority: 'high',
 							ttl: ANDROID_TTL,
 							notification: {
-								channel_id: ANDROID_CHANNEL_ID
+								...(payload.channelId && { channel_id: payload.channelId }),
+								...(payload.tag && { tag: payload.tag }),
+								// Если в системе выбрано «Скрывать конфиденциальное», на экране блокировки текста не будет
+								visibility: 'PRIVATE'
 							}
 						}
 					}
