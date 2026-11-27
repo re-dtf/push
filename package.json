@@ -1,0 +1,25 @@
+{
+	"name": "redtf-push",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"engines": {
+		"node": ">=22.18"
+	},
+	"scripts": {
+		"test": "node --test src/registry/api.test.ts src/sender/sender.test.ts",
+		"check": "tsc --noEmit",
+		"start:sender": "node src/sender/index.ts",
+		"dev:registry": "wrangler dev",
+		"deploy:registry": "wrangler deploy",
+		"types:registry": "wrangler types --include-runtime=false --include-main-module=false",
+		"db:migrate:local": "wrangler d1 migrations apply redtf-push --local",
+		"db:migrate:remote": "wrangler d1 migrations apply redtf-push --remote"
+	},
+	"devDependencies": {
+		"@cloudflare/workers-types": "^5.20261031.1",
+		"@types/node": "^22.20.7",
+		"typescript": "^6.0.3",
+		"wrangler": "^4.156.0"
+	}
+}

@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env
+*.env
+!deploy/*.env.example
+service-account.json
+firebase-sa.json
+*firebase*.json
+*.pem
+dist/

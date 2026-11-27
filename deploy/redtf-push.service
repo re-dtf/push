@@ -1,0 +1,54 @@
+[Unit]
+Description=reDTF Push Sender (DTF WebSocket -> FCM HTTP v1)
+After=network-online.target
+Wants=network-online.target
+# Не сдаваться после серии падений: перезапуски замедляются до раза в 5 минут (RestartSteps ниже)
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=redtf-push
+Group=redtf-push
+WorkingDirectory=/opt/redtf-push
+# Только несекретные настройки; файл читает systemd от root
+EnvironmentFile=/etc/redtf-push/sender.env
+# Секреты (root:root 600) systemd отдаёт процессу файлами в $CREDENTIALS_DIRECTORY: их нет ни в окружении, ни в правах пользователя
+LoadCredential=sender-secret:/etc/redtf-push/sender-secret
+LoadCredential=firebase-sa.json:/etc/redtf-push/firebase-sa.json
+# /var/lib/redtf-push: кэш проверенных устройств (хеши, без токенов), чтобы рестарт не перепроверял все токены
+StateDirectory=redtf-push
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/node --max-old-space-size=96 /opt/redtf-push/src/sender/index.ts
+Restart=always
+RestartSec=5
+RestartSteps=6
+RestartMaxDelaySec=300
+
+# Изоляция процесса и потолок памяти (на VPS с 512 МБ RAM + swap).
+# MemoryDenyWriteExecute не ставить: JIT V8 пишет исполняемую память.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+MemoryMax=192M
+
+[Install]
+WantedBy=multi-user.target

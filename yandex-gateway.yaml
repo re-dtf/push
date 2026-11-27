@@ -1,0 +1,93 @@
+openapi: 3.0.0
+info:
+  title: reDTF Push Registry Mirror
+  version: 1.0.0
+# Значения задаются в консоли шлюза («Управление переменными»), сам файл вставляется без правок
+x-yc-apigateway:
+  variables:
+    REGISTRY_HOST:
+      default: 'push.redtf.org'
+      description: 'Поддомен воркера реестра'
+    MIRROR_SECRET:
+      # Тот же секрет, что в `wrangler secret put MIRROR_SECRET`: по нему реестр узнаёт шлюз и берёт IP клиента из X-Real-Remote-Address
+      default: 'unset'
+      description: 'Секрет зеркала, как в Worker'
+paths:
+  /health:
+    get:
+      x-yc-apigateway-integration:
+        type: http
+        url: https://${var.REGISTRY_HOST}/health
+        timeouts:
+          connect: 3
+          read: 5
+  /v1/devices:
+    post:
+      x-yc-apigateway-integration:
+        type: http
+        url: https://${var.REGISTRY_HOST}/v1/devices
+        omitEmptyHeaders: true
+        headers:
+          # Шлюз передаёт исходные заголовки только с '*': '*'; среди них X-Real-Remote-Address с настоящим IP клиента.
+          # Host, Content-Type и секрет задаём явно: явные значения перекрывают присланные клиентом
+          '*': '*'
+          Host: '${var.REGISTRY_HOST}'
+          Content-Type: application/json
+          X-Mirror-Secret: '${var.MIRROR_SECRET}'
+        timeouts:
+          connect: 3
+          read: 5
+    options:
+      x-yc-apigateway-integration:
+        type: dummy
+        http_code: 204
+        # У dummy поле content обязательно; ответ на preflight пустой
+        content:
+          '*': ''
+        http_headers:
+          Access-Control-Allow-Origin: '*'
+          Access-Control-Allow-Methods: 'GET, POST, OPTIONS'
+          Access-Control-Allow-Headers: 'Content-Type'
+          Access-Control-Max-Age: '86400'
+  /v1/devices/{id}/delete:
+    post:
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+      x-yc-apigateway-integration:
+        type: http
+        url: https://${var.REGISTRY_HOST}/v1/devices/{id}/delete
+        omitEmptyHeaders: true
+        headers:
+          # Шлюз передаёт исходные заголовки только с '*': '*'; среди них X-Real-Remote-Address с настоящим IP клиента.
+          # Host, Content-Type и секрет задаём явно: явные значения перекрывают присланные клиентом
+          '*': '*'
+          Host: '${var.REGISTRY_HOST}'
+          Content-Type: application/json
+          X-Mirror-Secret: '${var.MIRROR_SECRET}'
+        timeouts:
+          connect: 3
+          read: 5
+    options:
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+      x-yc-apigateway-integration:
+        type: dummy
+        http_code: 204
+        # У dummy поле content обязательно; ответ на preflight пустой
+        content:
+          '*': ''
+        http_headers:
+          Access-Control-Allow-Origin: '*'
+          Access-Control-Allow-Methods: 'GET, POST, OPTIONS'
+          Access-Control-Allow-Headers: 'Content-Type'
+          Access-Control-Max-Age: '86400'
